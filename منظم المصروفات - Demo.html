@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<!-- saved from url=(0066)file:///C:/Users/hodam/OneDrive/Desktop/New%20folder/expenses.html -->
+<html lang="ar"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  
+  <title>منظم المصروفات - Demo</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body{font-family: Tahoma, Arial; direction: rtl; padding:20px; background:#f4f6fb; color:#111}
+    .card{background:#fff; padding:16px; border-radius:8px; box-shadow:0 6px 18px rgba(20,30,60,0.06); max-width:900px; margin:10px auto}
+    h1{margin:0 0 12px 0;}
+    .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+    input, select{padding:8px; border:1px solid #ddd; border-radius:6px; font-size:14px}
+    button{padding:8px 12px; border-radius:6px; border:0; cursor:pointer}
+    .btn-primary{background:#2563eb;color:#fff}
+    .btn-danger{background:#ef4444;color:#fff}
+    .list{margin-top:12px}
+    .item{display:flex; justify-content:space-between; gap:8px; padding:8px; border-bottom:1px solid #f0f0f0}
+    .meta{color:#666; font-size:13px}
+    .summary{display:flex; gap:12px; margin-top:12px; flex-wrap:wrap}
+    .summary .box{padding:10px; border-radius:8px; background:#f8fafc; min-width:150px}
+    .alert{padding:10px; margin-top:10px; border-radius:6px}
+    .alert.warn{background:#fff7ed; color:#92400e}
+    .small{font-size:12px; color:#666}
+    @media(max-width:520px){ .row{flex-direction:column; align-items:stretch} .summary{flex-direction:column} }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h1>منظم المصروفات اليومية</h1>
+
+    <!-- إعداد الميزانية -->
+    <div style="margin-bottom:12px">
+      <label class="small">حدد ميزانيتك الشهرية (جنيه)</label>
+      <div class="row" style="margin-top:6px">
+        <input id="budgetInput" type="number" placeholder="مثال: 2000">
+        <button id="setBudgetBtn" class="btn-primary">حفظ الميزانية</button>
+        <button id="clearAll" class="btn-danger">مسح كل البيانات</button>
+      </div>
+    </div>
+
+    <!-- إضافة مصروف -->
+    <div style="margin-top:8px">
+      <label class="small">أضف مصروف</label>
+      <div class="row" style="margin-top:6px">
+        <input id="amount" type="number" placeholder="المبلغ (جنيه)">
+        <input id="desc" type="text" placeholder="الوصف (مثلاً: مواصلات)">
+        <select id="category">
+          <option value="عام">عام</option>
+          <option value="طعام">طعام</option>
+          <option value="مواصلات">مواصلات</option>
+          <option value="ترفيه">ترفيه</option>
+          <option value="أخرى">أخرى</option>
+        </select>
+        <button id="addBtn" class="btn-primary">إضافة</button>
+        <button id="exportCSV">تحميل CSV</button>
+      </div>
+    </div>
+
+    <!-- ملخص -->
+    <div class="summary">
+      <div class="box">
+        <div class="small">إجمالي المصروفات</div>
+        <div id="total" style="font-weight:700; font-size:18px">0.00 ج</div>
+      </div>
+      <div class="box">
+        <div class="small">الميزانية</div>
+        <div id="budget" style="font-weight:700; font-size:18px">-</div>
+      </div>
+      <div class="box">
+        <div class="small">الرصيد المتبقي</div>
+        <div id="remaining" style="font-weight:700; font-size:18px">-</div>
+      </div>
+    </div>
+
+    <div id="alertArea"></div>
+
+    <!-- قائمة المصروفات -->
+    <div class="list card" id="listCard" style="margin-top:12px">
+      <div class="small" style="margin-bottom:8px">قائمة المصروفات</div>
+      <div id="expensesList"><div class="small">لا توجد مصروفات بعد.</div></div>
+    </div>
+
+    <div class="small" style="margin-top:10px">مصنوع من اللاب — نسخة عرض تجريبية. محفوظ محليًا في المتصفح.</div>
+  </div>
+
+<script>
+  // بيانات محفوظة
+  const STORAGE_KEY = "daily_expenses_demo_v1";
+
+  // عناصر الواجهة
+  const amountInput = document.getElementById('amount');
+  const descInput = document.getElementById('desc');
+  const catSelect = document.getElementById('category');
+  const addBtn = document.getElementById('addBtn');
+  const expensesListEl = document.getElementById('expensesList');
+  const totalEl = document.getElementById('total');
+  const budgetEl = document.getElementById('budget');
+  const remainingEl = document.getElementById('remaining');
+  const alertArea = document.getElementById('alertArea');
+  const budgetInput = document.getElementById('budgetInput');
+  const setBudgetBtn = document.getElementById('setBudgetBtn');
+  const clearAllBtn = document.getElementById('clearAll');
+  const exportBtn = document.getElementById('exportCSV');
+
+  // الحالة
+  let state = {
+    budget: null,
+    expenses: [] // كل عنصر: {id, amount, desc, category, date}
+  };
+
+  // تحميل من التخزين
+  function loadState(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){
+        state = JSON.parse(raw);
+      }
+    }catch(e){
+      console.error("load error", e);
+    }
+  }
+
+  // حفظ لحظي
+  function saveState(){
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  // إضافة مصروف
+  function addExpense(){
+    const amount = parseFloat(amountInput.value);
+    const desc = descInput.value.trim();
+    const category = catSelect.value;
+
+    if(!amount || amount <= 0){
+      alert("اكتب مبلغ صالح أكبر من 0");
+      return;
+    }
+    if(!desc){
+      alert("اكتب وصفًا للمصروف");
+      return;
+    }
+
+    const item = {
+      id: Date.now(),
+      amount: Number(amount.toFixed(2)),
+      desc,
+      category,
+      date: new Date().toISOString()
+    };
+    state.expenses.push(item);
+    amountInput.value = "";
+    descInput.value = "";
+    render();
+    saveState();
+  }
+
+  // حذف مصروف
+  function removeExpense(id){
+    state.expenses = state.expenses.filter(i => i.id !== id);
+    render();
+    saveState();
+  }
+
+  // حساب الإجمالي
+  function computeTotal(){
+    return state.expenses.reduce((s,i) => s + Number(i.amount || 0), 0);
+  }
+
+  // عرض التنبيهات
+  function checkAlerts(total){
+    alertArea.innerHTML = "";
+    if(state.budget && state.budget > 0){
+      const ratio = total / state.budget;
+      if(ratio >= 1){
+        alertArea.innerHTML = '<div class="alert warn">⚠️ تخطيت الميزانية!</div>';
+      } else if(ratio >= 0.8){
+        alertArea.innerHTML = '<div class="alert warn">تنبيه: وصلت إلى 80% من الميزانية تقريبًا.</div>';
+      }
+    }
+  }
+
+  // عرض القائمة والملخص
+  function render(){
+    // قائمة
+    expensesListEl.innerHTML = "";
+    if(state.expenses.length === 0){
+      expensesListEl.innerHTML = '<div class="small">لا توجد مصروفات بعد.</div>';
+    } else {
+      // نعرض أحدث أولًا
+      const list = [...state.expenses].reverse();
+      for(const it of list){
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `
+          <div>
+            <div style="font-weight:700">${it.desc} — ${it.category}</div>
+            <div class="meta">${new Date(it.date).toLocaleString()}</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-weight:700">${it.amount.toFixed(2)} ج</div>
+            <div style="margin-top:6px">
+              <button onclick="removeExpense(${it.id})" class="btn-danger" style="padding:6px 8px">حذف</button>
+            </div>
+          </div>
+        `;
+        expensesListEl.appendChild(div);
+      }
+    }
+
+    // ملخص
+    const total = computeTotal();
+    totalEl.textContent = total.toFixed(2) + " ج";
+    budgetEl.textContent = state.budget ? Number(state.budget).toFixed(2) + " ج" : "-";
+    remainingEl.textContent = state.budget ? (Number(state.budget) - total).toFixed(2) + " ج" : "-";
+
+    checkAlerts(total);
+  }
+
+  // تعيين الميزانية
+  function setBudget(){
+    const b = parseFloat(budgetInput.value);
+    if(!b || b <= 0){
+      alert("اكتب ميزانية صحيحة أكبر من 0");
+      return;
+    }
+    state.budget = Number(b.toFixed(2));
+    budgetInput.value = "";
+    saveState();
+    render();
+  }
+
+  // مسح البيانات كلها
+  function clearAll(){
+    if(!confirm("هل تريد مسح كل البيانات؟ العملية لا يمكن التراجع عنها.")) return;
+    state = { budget: null, expenses: [] };
+    saveState();
+    render();
+  }
+
+  // تصدير CSV بسيط
+  function exportCSV(){
+    if(state.expenses.length === 0){
+      alert("لا توجد بيانات للتصدير");
+      return;
+    }
+    const header = ["id","date","description","category","amount"];
+    const rows = state.expenses.map(it => [
+      it.id,
+      it.date,
+      `"${it.desc.replace(/"/g,'""')}"`,
+      it.category,
+      it.amount
+    ]);
+    const csv = [header.join(","), ...rows.map(r=>r.join(","))].join("\n");
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'expenses.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // تعيين handlers
+  addBtn.addEventListener('click', addExpense);
+  setBudgetBtn.addEventListener('click', setBudget);
+  clearAllBtn.addEventListener('click', clearAll);
+  exportBtn.addEventListener('click', exportCSV);
+
+  // make removeExpense globally accessible for inline onclick
+  window.removeExpense = removeExpense;
+
+  // init
+  loadState();
+  render();
+
+</script>
+
+
+</body></html>
